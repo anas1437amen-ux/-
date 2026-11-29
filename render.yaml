@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: alam-raqamia
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OWNER_EMAIL
+        value: anas1437amen@gmail.com
+      # القيم التالية تُدخلها أنت من لوحة Render بعد أول نشر
+      # (لا تكتب أي مفتاح حقيقي هنا — هذا الملف يُرفع إلى GitHub):
+      # - DATABASE_URL        (من Supabase — انظر README)
+      # - GEMINI_API_KEY      (من Google AI Studio)
+      # - RESEND_API_KEY      (من Resend)
+      # - EMAIL_FROM          (مثلاً: عالم الرقمية <noreply@alamraqamia.com>)
+      # - SUPABASE_URL
+      # - SUPABASE_SERVICE_KEY
+      # - SUPABASE_BUCKET     (alam-files)
