@@ -233,16 +233,14 @@ export function Auth({ onAuthed }: { onAuthed: (token: string, user: Me) => void
               ✨ إنشاء حساب جديد مجاناً
             </button>
             <p className="mt-3 text-xs leading-5 text-[var(--dim)]">
-              عند إنشاء حسابك سيظهر لك رمز تحقق من 6 أرقام <strong className="text-[var(--text)]">هنا داخل هذه الصفحة نفسها</strong> —
-              لا حاجة لفتح بريدك، لأن خدمة إرسال البريد غير مربوطة بعد، فالرمز يظهر لك مباشرة داخل الموقع.
+              المنصة مفتوحة للجميع بدون تسجيل — هذه الصفحة لدخول المالك والأعضاء المسجلين فقط.
             </p>
           </div>
         )}
 
         {stage.kind === "register" && (
           <p className="mt-3 rounded-xl bg-[var(--surface-2)] px-3 py-2 text-center text-xs leading-5 text-[var(--dim)]">
-            بعد الضغط على «إنشاء الحساب» سيظهر لك رمز تحقق من 6 أرقام <strong className="text-[var(--text)]">هنا داخل هذه الصفحة نفسها</strong> —
-            لا تبحث عنه في بريدك، لأن خدمة إرسال البريد غير مربوطة بعد.
+            بعد إنشاء الحساب سيصلك رمز تحقق من 6 أرقام على بريدك لتفعيله.
           </p>
         )}
 

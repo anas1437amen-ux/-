@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
+-- Guest entry (2026-12-14, owner request: no login wall). Visitors get a
+-- lightweight auto-created guest account (is_guest = TRUE, verified so all
+-- member features work, never admin). Additive only; existing rows default
+-- to FALSE and keep their data untouched.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS user_sites (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

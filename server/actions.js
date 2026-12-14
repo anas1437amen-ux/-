@@ -17,6 +17,10 @@ import { completeJson, generateImage } from "./ai.js";
 import { putFile } from "./storage.js";
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
+// Guest sessions last 30 days so a visitor's chats/sites survive return
+// visits on the same device without any registration.
+const GUEST_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const GUEST_EMAIL_DOMAIN = "guest.alam-raqamia.local";
 const CODE_MS = 10 * 60 * 1000;
 const CODE_COOLDOWN_MS = 60 * 1000;
 const LOGIN_MAX_FAILURES = 8;
@@ -44,15 +48,15 @@ function int(v) {
 }
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, email: u.email, is_admin: bool(u.is_admin) };
+  return { id: u.id, name: u.name, email: u.email, is_admin: bool(u.is_admin), is_guest: bool(u.is_guest) };
 }
 
-async function issueSession(userId) {
+async function issueSession(userId, ttlMs = SESSION_MS) {
   const token = randomHex(32);
   await query("INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2,$3)", [
     token,
     userId,
-    Date.now() + SESSION_MS,
+    Date.now() + ttlMs,
   ]);
   return token;
 }
@@ -156,9 +160,37 @@ const aiChatSchema = {
 // ---------- actions ----------
 
 export const Actions = {
+  // Guest entry (owner request 2026-12-14: «الموقع من غير تسجيل دخول»).
+  // Any visitor lands straight in the platform: if they already hold a
+  // valid session (guest or registered, incl. the owner) it is returned
+  // unchanged; otherwise a lightweight guest account is created for them —
+  // verified so every member feature works, never admin, with an
+  // unguessable random password and a synthetic non-deliverable email.
+  // The token is stored on the device, so their chats/sites persist across
+  // visits. Owner admin stays behind the real owner login (requireAdmin).
+  guestEntry: async (args) => {
+    if (typeof args.token === "string" && args.token.length > 0) {
+      try {
+        const existing = await requireUser(args.token);
+        return { ok: true, error: null, token: args.token, user: publicUser(existing) };
+      } catch {
+        /* stale/expired token — fall through and mint a fresh guest */
+      }
+    }
+    const email = `guest-${randomHex(8)}@${GUEST_EMAIL_DOMAIN}`;
+    const inserted = await query(
+      "INSERT INTO users (name, email, password_hash, password_salt, verified, is_admin, is_guest) VALUES ($1,$2,$3,$4,TRUE,FALSE,TRUE) RETURNING *",
+      ["زائر", email, hashSecret(randomHex(32)), "scrypt"],
+    );
+    const user = inserted.rows[0];
+    const token = await issueSession(user.id, GUEST_SESSION_MS);
+    return { ok: true, error: null, token, user: publicUser(user) };
+  },
+
   register: async (args) => {
     need(str(args.name, 2, 60), "الاسم قصير جداً");
     need(isEmail(args.email), "البريد غير صحيح");
+    need(!args.email.trim().toLowerCase().endsWith(`@${GUEST_EMAIL_DOMAIN}`), "البريد غير صحيح");
     need(str(args.password, 8, 100), "كلمة المرور 8 أحرف على الأقل");
     const email = args.email.trim().toLowerCase();
     const { rows } = await query("SELECT * FROM users WHERE email = $1 LIMIT 1", [email]);
@@ -613,8 +645,10 @@ ${transcript ? `سياق المحادثة السابقة:\n${transcript}\n\n` : 
 
   listMembers: async (args) => {
     const user = await requireUser(args.token);
+    // Guests are not listed as members (anonymous, transient identities);
+    // they can still see and message registered members.
     const { rows } = await query(
-      "SELECT * FROM users WHERE verified = TRUE ORDER BY name ASC",
+      "SELECT * FROM users WHERE verified = TRUE AND is_guest = FALSE ORDER BY name ASC",
       [],
     );
     const others = rows.filter((u) => u.id !== user.id);
@@ -943,6 +977,7 @@ ${transcript ? `سياق المحادثة السابقة:\n${transcript}\n\n` : 
         email: u.email,
         verified: bool(u.verified),
         is_admin: bool(u.is_admin),
+        is_guest: bool(u.is_guest),
         creations_count: Number(creations.rows[0].c),
         messages_count: Number(msgs.rows[0].c),
         created_at: iso(u.created_at),

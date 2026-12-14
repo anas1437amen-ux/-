@@ -4,12 +4,14 @@ export function AccountTab({
   me,
   onLogout,
   onOpenAdmin,
+  onOwnerLogin,
 }: {
   token: string;
   me: Me;
   onLogout: () => void;
   onUserRefresh: () => void;
   onOpenAdmin: () => void;
+  onOwnerLogin: () => void;
 }) {
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
@@ -47,19 +49,33 @@ export function AccountTab({
             <h2 className="truncate text-lg font-bold">
               {me.name}
               {me.is_admin && <span className="mr-2 rounded-full bg-[var(--amber)] px-2 py-0.5 text-xs font-bold text-black">المالك / الإدارة</span>}
+              {me.is_guest && <span className="mr-2 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">زائر — بدون تسجيل</span>}
             </h2>
-            <p dir="ltr" className="truncate text-end text-sm text-[var(--dim)]">{me.email}</p>
+            {!me.is_guest && (
+              <p dir="ltr" className="truncate text-end text-sm text-[var(--dim)]">{me.email}</p>
+            )}
             <p className="text-sm text-[var(--dim)]">
-              عضوية مجانية كاملة — المحادثة وكل الأدوات الأساسية مفتوحة لك بلا حدود وبدون أي دفع.
+              {me.is_guest
+                ? "أنت داخل كزائر بدون تسجيل — محادثاتك ومواقعك محفوظة على هذا الجهاز وتظهر لك عند رجوعك."
+                : "عضوية مجانية كاملة — المحادثة وكل الأدوات الأساسية مفتوحة لك بلا حدود وبدون أي دفع."}
             </p>
           </div>
         </div>
+        {me.is_guest && (
+          <button
+            type="button"
+            onClick={onOwnerLogin}
+            className="mt-4 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 font-bold"
+          >
+            دخول المالك
+          </button>
+        )}
         <button
           type="button"
           onClick={onLogout}
           className="mt-4 w-full rounded-xl bg-[var(--surface-2)] px-4 py-2.5 font-bold text-[var(--danger)]"
         >
-          تسجيل الخروج
+          {me.is_guest ? "بدء جلسة زائر جديدة" : "تسجيل الخروج"}
         </button>
       </section>
 
@@ -72,11 +88,9 @@ export function AccountTab({
           <li>مكالمات صوتية ورسائل وملفات وغرف جماعية مع الأعضاء</li>
         </ul>
         <p className="mt-2 text-sm leading-6 text-[var(--dim)]">
-          حسابك محمي: التفعيل برمز من 6 أرقام، وكلمة المرور مشفّرة على الخادم،
-          وجلستك تنتهي تلقائياً بعد 12 ساعة، والدخول يتوقف مؤقتاً بعد محاولات
-          خاطئة متكررة، ولا يستطيع أي عضو آخر رؤية محادثاتك أو بياناتك أو بريدك.
-          كل معلوماتك محفوظة داخل قاعدة بيانات المنصة فقط، والمكالمات الصوتية
-          مباشرة بين الأجهزة دون أي خادم خارجي.
+          {me.is_guest
+            ? "دخولك كزائر لا يحتاج بريداً ولا كلمة مرور، ولا يستطيع أي عضو آخر رؤية محادثاتك أو بياناتك. كل معلوماتك محفوظة داخل قاعدة بيانات المنصة فقط، والمكالمات الصوتية مباشرة بين الأجهزة دون أي خادم خارجي."
+            : "حسابك محمي: كلمة المرور مشفّرة على الخادم، وجلستك تنتهي تلقائياً بعد 12 ساعة، والدخول يتوقف مؤقتاً بعد محاولات خاطئة متكررة، ولا يستطيع أي عضو آخر رؤية محادثاتك أو بياناتك أو بريدك. كل معلوماتك محفوظة داخل قاعدة بيانات المنصة فقط، والمكالمات الصوتية مباشرة بين الأجهزة دون أي خادم خارجي."}
         </p>
       </section>
     </div>

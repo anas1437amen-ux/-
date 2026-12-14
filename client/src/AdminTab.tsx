@@ -190,11 +190,17 @@ export function AdminTab({ token, onBack }: { token: string; onBack: () => void 
                     المالك / إدارة
                   </span>
                 )}
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-bold ${u.verified ? "bg-emerald-900 text-emerald-300" : "bg-red-950 text-[var(--danger)]"}`}
-                >
-                  {u.verified ? "مفعّل" : "غير مفعّل"}
-                </span>
+                {u.is_guest ? (
+                  <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">
+                    زائر بدون تسجيل
+                  </span>
+                ) : (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-bold ${u.verified ? "bg-emerald-900 text-emerald-300" : "bg-red-950 text-[var(--danger)]"}`}
+                  >
+                    {u.verified ? "مفعّل" : "غير مفعّل"}
+                  </span>
+                )}
               </div>
               <p dir="ltr" className="mt-1 text-end text-xs text-[var(--dim)]">
                 {u.email}

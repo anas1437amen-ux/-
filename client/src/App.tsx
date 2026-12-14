@@ -5,6 +5,7 @@ api,
 clearStoredToken,
 formatTime,
 readStoredToken,
+writeStoredToken,
 type Me,
 type Member,
 type NotificationItem,
@@ -81,6 +82,37 @@ export function App() {
   const [seedText, setSeedText] = useState<string | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [toasts, setToasts] = useState<NotificationItem[]>([]);
+  // Owner login is a discreet overlay, never a wall: visitors enter as
+  // guests automatically (owner request 2026-12-14, no registration).
+  const [showOwnerLogin, setShowOwnerLogin] = useState(false);
+  const [guestEntryFailed, setGuestEntryFailed] = useState(false);
+  const guestEntryInFlight = useRef(false);
+
+  const enterAsGuest = useCallback(async () => {
+    if (guestEntryInFlight.current) return;
+    guestEntryInFlight.current = true;
+    try {
+      const res = await api.guestEntry({});
+      if (res?.token && res?.user) {
+        writeStoredToken(res.token);
+        setToken(res.token);
+        setMe(res.user);
+        setGuestEntryFailed(false);
+      } else {
+        setGuestEntryFailed(true);
+      }
+    } catch {
+      setGuestEntryFailed(true);
+    } finally {
+      guestEntryInFlight.current = false;
+    }
+  }, []);
+
+  // No login wall: a visitor with no session is signed in as a guest
+  // automatically and lands straight in the platform.
+  useEffect(() => {
+    if (!token) void enterAsGuest();
+  }, [token, enterAsGuest]);
 
   const meQuery = useQuery({
     queryKey: ["me", token],
@@ -113,6 +145,8 @@ export function App() {
       if (meQuery.data.user) {
         setMe(meQuery.data.user);
       } else {
+        // Stale/expired session: drop it and re-enter as a guest — never
+        // bounce a visitor to a login wall.
         clearStoredToken();
         setToken(null);
         setMe(null);
@@ -121,8 +155,7 @@ export function App() {
     }
     // A failed session check must never sit behind the loading screen:
     // after a short grace period for a transient network hiccup, drop the
-    // stored token and return to the sign-in screen instead of leaving
-    // the user on a stuck dark page.
+    // stored token and re-enter as a guest.
     if (meQuery.isError) {
       const timer = setTimeout(() => {
         clearStoredToken();
@@ -519,7 +552,7 @@ export function App() {
               }}
               className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 text-sm font-semibold text-[var(--dim)]"
             >
-              تسجيل الدخول من جديد
+              الدخول كزائر بدون تسجيل
             </button>
           </>
         )}
@@ -528,13 +561,42 @@ export function App() {
   }
 
   if (!token || !me) {
+    // Guest entry in progress (or it failed): a brief loading screen with
+    // an explicit retry — never a registration/login wall.
     return (
-      <Auth
-        onAuthed={(t, user) => {
-          setToken(t);
-          setMe(user);
-        }}
-      />
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
+        <span aria-hidden className="text-5xl">🌐</span>
+        <h1 className="text-2xl font-bold">عالم الرقمية</h1>
+        {!guestEntryFailed ? (
+          <>
+            <div
+              aria-hidden
+              className="boot-spinner h-11 w-11 rounded-full border-4 border-[var(--border)] border-t-[var(--accent)]"
+            />
+            <p className="font-semibold" role="status">جارٍ فتح المنصة…</p>
+            <p className="max-w-xs text-sm leading-6 text-[var(--dim)]">
+              الدخول مباشر وبدون تسجيل — لحظات وتكون داخل المنصة.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-lg font-bold" role="alert">تعذّر فتح المنصة</p>
+            <p className="max-w-xs text-sm leading-6 text-[var(--dim)]">
+              غالباً بسبب بطء الاتصال أو انقطاعه مؤقتاً. جرّب مرة أخرى.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setGuestEntryFailed(false);
+                void enterAsGuest();
+              }}
+              className="rounded-xl bg-[var(--accent)] px-6 py-3 font-bold text-[var(--accent-ink)]"
+            >
+              حاول مرة أخرى
+            </button>
+          </>
+        )}
+      </div>
     );
   }
 
@@ -569,6 +631,15 @@ export function App() {
             <span aria-hidden>🛠️</span>
             <span className="hidden sm:inline">لوحة الإدارة</span>
             <span className="sm:hidden">الإدارة</span>
+          </button>
+        )}
+        {me.is_guest && (
+          <button
+            type="button"
+            onClick={() => setShowOwnerLogin(true)}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--dim)]"
+          >
+            دخول المالك
           </button>
         )}
         <div className="flex-1" />
@@ -691,6 +762,7 @@ export function App() {
             onLogout={() => logout.mutate()}
             onUserRefresh={() => void meQuery.refetch()}
             onOpenAdmin={() => setTab("admin")}
+            onOwnerLogin={() => setShowOwnerLogin(true)}
           />
         )}
         {activeTab === "admin" && me.is_admin && (
@@ -718,6 +790,31 @@ export function App() {
           ))}
         </div>
       </nav>
+
+      {/* Owner login overlay — discreet, optional, never a wall */}
+      {showOwnerLogin && (
+        <div
+          role="dialog"
+          aria-label="دخول المالك"
+          className="fixed inset-0 z-50 overflow-y-auto bg-[var(--bg)]"
+        >
+          <button
+            type="button"
+            onClick={() => setShowOwnerLogin(false)}
+            className="fixed left-4 top-4 z-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold"
+          >
+            ✕ رجوع للمنصة
+          </button>
+          <Auth
+            onAuthed={(t, user) => {
+              setToken(t);
+              setMe(user);
+              setShowOwnerLogin(false);
+              void queryClient.invalidateQueries();
+            }}
+          />
+        </div>
+      )}
 
       {/* Call overlay */}
       {call.phase !== "idle" && (
