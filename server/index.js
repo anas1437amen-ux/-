@@ -102,6 +102,19 @@ app.get("/api/files/:key", async (req, res) => {
         mime = "image/png";
       }
     }
+    if (!allowed) {
+      // Image generated inside the owner's own AI chat thread.
+      const am = await query(
+        `SELECT m.id FROM ai_messages m
+         JOIN ai_threads t ON t.id = m.thread_id AND t.user_id = $2
+         WHERE m.image_blob_key = $1 LIMIT 1`,
+        [key, userId],
+      );
+      if (am.rows[0]) {
+        allowed = true;
+        mime = "image/png";
+      }
+    }
     if (!allowed) return res.status(404).send("not found");
 
     const { bytes } = await getFile(key);

@@ -148,6 +148,10 @@ export function ChatTab({
               لي موقع متجر لبيع العطور» وسيبنيه الذكاء الاصطناعي كاملاً
               ويحفظه في «مواقعي» جاهزاً للفتح والنشر، مجاناً.
             </p>
+            <p className="mx-auto mt-3 max-w-sm rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-6">
+              🎨 <strong>وجديد أيضاً:</strong> اطلب صورة من هنا — اكتب «ارسم
+              لي قطة ترتدي قبعة» وستظهر الصورة داخل الرد مباشرة.
+            </p>
           </div>
         )}
         {linkedSite && (
@@ -180,6 +184,23 @@ export function ChatTab({
                   : "bg-[var(--accent)] text-[var(--accent-ink)]"
               }`}
             >
+              {m.image_url && (
+                <span className="mb-2 block">
+                  <img
+                    src={m.image_url}
+                    alt="صورة ولّدها الذكاء الاصطناعي"
+                    loading="lazy"
+                    className="max-h-[420px] w-full rounded-xl object-contain"
+                  />
+                  <a
+                    href={m.image_url}
+                    download="alam-raqamia-image.png"
+                    className="mt-1.5 inline-block text-xs font-semibold underline opacity-90"
+                  >
+                    ⬇ تحميل الصورة
+                  </a>
+                </span>
+              )}
               <p>{m.content}</p>
               <p className={`mt-1 text-[11px] ${m.role === "user" ? "text-[var(--dim)]" : "opacity-70"}`}>
                 {m.role === "user" ? "أنت" : "المساعد"} • {formatTime(m.created_at)}
@@ -189,7 +210,7 @@ export function ChatTab({
         ))}
         {send.isPending && (
           <p className="text-sm text-[var(--dim)]">
-            المساعد يعمل الآن… (بناء موقع أو تعديله قد يستغرق حتى دقيقة)
+            المساعد يعمل الآن… (توليد صورة أو بناء موقع قد يستغرق حتى دقيقة)
           </p>
         )}
       </div>
@@ -215,7 +236,7 @@ export function ChatTab({
           onChange={(e) => setDraft(e.target.value)}
           rows={2}
           maxLength={4000}
-          placeholder="اكتب سؤالك هنا… أو «اعمل لي موقع…»"
+          placeholder="اكتب سؤالك هنا… أو «ارسم لي…» أو «اعمل لي موقع…»"
           className="min-w-0 flex-1 resize-none rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent)]"
         />
         {speech.supported && (

@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_messages_thread ON ai_messages(thread_id);
 
+-- In-chat generated images (2026-12-14): assistant messages can carry a
+-- generated image stored via storage.js; the key persists so the image
+-- still shows when the chat history is reloaded. Additive only.
+ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS image_blob_key TEXT;
+
 CREATE TABLE IF NOT EXISTS creations (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

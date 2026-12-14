@@ -15,6 +15,7 @@ import { hashSecret, verifySecret, randomHex, newVerifyCode } from "./secrets.js
 import { sendVerificationEmail } from "./email.js";
 import { completeJson, generateImage } from "./ai.js";
 import { putFile } from "./storage.js";
+import { detectImageRequest } from "./intent.js";
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 // Guest sessions last 30 days so a visitor's chats/sites survive return
@@ -147,15 +148,46 @@ async function storeUpload(prefix, userId, file) {
 const aiChatSchema = {
   type: "OBJECT",
   properties: {
-    action: { type: "STRING", enum: ["reply", "create_site", "update_site"] },
+    action: { type: "STRING", enum: ["reply", "create_site", "update_site", "generate_image"] },
     reply: { type: "STRING" },
     site_name: { type: "STRING", nullable: true },
     site_kind: { type: "STRING", enum: ["store", "blog", "business", "personal", "other"], nullable: true },
     site_description: { type: "STRING", nullable: true },
     site_html: { type: "STRING", nullable: true },
+    image_prompt: { type: "STRING", nullable: true },
+    image_orientation: { type: "STRING", enum: ["square", "landscape", "portrait"], nullable: true },
   },
   required: ["action", "reply"],
 };
+
+// In-chat image generation (owner request 2026-12-14: whatever the user
+// asks for in chat is done right there — «اذا اي واحد يطلب يعمل له صورة،
+// الذكاء الاصطناعي يعمل له»). Reuses the studio's Gemini image model and
+// storage path, and records a creations row so the image also appears in
+// the studio and passes the file-download ownership check.
+async function generateChatImage(user, prompt, orientation) {
+  const media = await generateImage(prompt.slice(0, 1000), orientation);
+  const key = `images/${user.id}/${Date.now()}-${randomHex(6)}.png`;
+  await putFile(key, Buffer.from(media.base64, "base64"), media.mime);
+  await query(
+    "INSERT INTO creations (user_id, kind, title, prompt, image_blob_key, image_url) VALUES ($1,'image',$2,$3,$4,$5)",
+    [user.id, prompt.slice(0, 60), prompt.slice(0, 1000), key, null],
+  );
+  return key;
+}
+
+// Honest Arabic failure text for the chat reply — never pretend an image
+// was made when generation failed (quota, key, model, timeout).
+function imageFailureReply(e) {
+  const msg = e instanceof Error ? e.message : "";
+  if (/429|quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(msg)) {
+    return "حاولت أولّد لك الصورة الآن لكن حصة توليد الصور المجانية انتهت مؤقتاً — جرّب بعد قليل وستعمل إن شاء الله.";
+  }
+  if (/[\u0600-\u06FF]/.test(msg) && !/GEMINI_API_KEY|متغيرات بيئة/.test(msg)) {
+    return `حاولت أولّد لك الصورة لكن تعذّر ذلك الآن: ${msg} — جرّب مرة أخرى بعد قليل.`;
+  }
+  return "حاولت أولّد لك الصورة لكن تعذّر ذلك الآن بسبب عطل مؤقت في خدمة توليد الصور — جرّب مرة أخرى بعد قليل.";
+}
 
 // ---------- actions ----------
 
@@ -407,7 +439,13 @@ export const Actions = {
       site = s.rows[0] ? { id: s.rows[0].id, name: s.rows[0].name } : null;
     }
     return {
-      messages: rows.map((m) => ({ id: m.id, role: m.role, content: m.content, created_at: iso(m.created_at) })),
+      messages: rows.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        image_url: m.image_blob_key ? fileUrl(m.image_blob_key, args.token) : null,
+        created_at: iso(m.created_at),
+      })),
       site,
     };
   },
@@ -443,6 +481,31 @@ export const Actions = {
     if (thread.title === "محادثة جديدة") {
       await query("UPDATE ai_threads SET title = $1 WHERE id = $2", [content.slice(0, 42), args.threadId]);
     }
+    // Clear image-creation requests are fulfilled right here in the chat
+    // (rule-based detection; softer phrasings reach the chat model below,
+    // which has its own generate_image action).
+    const imageAsk = detectImageRequest(content, { hasLinkedSite: linkedSite != null });
+    if (imageAsk) {
+      let reply;
+      let imageKey = null;
+      try {
+        imageKey = await generateChatImage(user, imageAsk.prompt, imageAsk.orientation);
+        reply =
+          "تفضّل، هذه صورتك 🎨 ولّدتها لك الآن. إذا تبغى تعديلاً عليها — ألوان مختلفة، أسلوب آخر، أو تفاصيل إضافية — اكتب لي وسأعمل نسخة جديدة.";
+      } catch (e) {
+        reply = imageFailureReply(e);
+      }
+      await query(
+        "INSERT INTO ai_messages (thread_id, role, content, image_blob_key) VALUES ($1, 'assistant', $2, $3)",
+        [args.threadId, reply, imageKey],
+      );
+      return {
+        reply,
+        image_url: imageKey ? fileUrl(imageKey, args.token) : null,
+        site: linkedSite ? { id: linkedSite.id, name: linkedSite.name } : null,
+        site_action: null,
+      };
+    }
     const transcript = history
       .map((m) => `${m.role === "user" ? "المستخدم" : "المساعد"}: ${m.content}`)
       .join("\n");
@@ -451,6 +514,11 @@ export const Actions = {
       : "\n\nلا يوجد موقع مرتبط بهذه المحادثة بعد.";
     const result = await completeJson(
       `أنت مساعد ذكاء اصطناعي داخل «عالم الرقمية». أجب على المستخدم بوضوح وبنفس لغته (عربي غالباً)، وكن عملياً ومباشراً.
+
+لديك قدرة إضافية: توليد الصور داخل الدردشة نفسها.
+- إذا طلب المستخدم إنشاء/رسم/تصميم صورة بأي صياغة (مثل «نفسي أشوف شكل بيت على البحر»، «ورّيني كيف يبدو أسد بجناحين») فاختر action = "generate_image" واكتب في image_prompt وصفاً بصرياً غنياً بالإنجليزية للصورة المطلوبة (الموضوع، الأسلوب، الإضاءة، التكوين)، وحدّد image_orientation (portrait للعمودي/الستوري، landscape للأفقي/العريض، square لغير ذلك)، واكتب في reply تعليقاً قصيراً بالعربية يقدّم الصورة. الصورة ستُولّد فعلياً وتظهر للمستخدم داخل ردك — لا تقل له أن يذهب لتبويب آخر.
+- إذا طلب المستخدم فيديو: توليد الفيديو غير متاح داخل الدردشة حالياً، فاختر action = "reply" وقل ذلك بصراحة ودلّه على تبويب «الاستوديو» لخطة فيديو كاملة، واعرض أن تولّد له صورة للمشهد هنا إن أراد. لا تدّعِ أنك ولّدت فيديو.
+- إذا طلب برومبتاً جاهزاً فاكتبه له كاملاً في reply جاهزاً للنسخ. وإذا طلب تلخيصاً أو ترجمة لنص أرسله فنفّذهما مباشرة في reply.
 
 لديك قدرة إضافية: بناء مواقع للمستخدم داخل المنصة.
 - إذا طلب المستخدم صراحة إنشاء/بناء/عمل موقع جديد (مثل «اعمل لي موقع متجر…») فاختر action = "create_site" وولّد كود الموقع كاملاً في site_html: صفحة HTML واحدة كاملة تبدأ بـ <!doctype html>، كل التنسيقات داخل وسم <style> في نفس الملف، وبدون أي JavaScript وبدون أي روابط أو ملفات خارجية، متجاوبة مع الجوال، وبالعربية واتجاه RTL إذا كان طلب المستخدم بالعربية. اجعل التصميم جميلاً واحترافياً ومناسباً لوصف المستخدم، وأبقِ الكود مدمجاً (لا يتجاوز تقريباً 12000 كلمة). املأ site_name باسم مناسب للموقع، وsite_kind بأحد الأنواع (store متجر، blog مدونة، business أعمال، personal شخصي، other أخرى)، وsite_description بوصف قصير. واكتب في reply رسالة قصيرة تؤكد إنشاء الموقع وتدعو المستخدم لفتحه من تبويب «مواقعي» أو طلب تعديلات هنا.
@@ -465,7 +533,21 @@ ${transcript ? `سياق المحادثة السابقة:\n${transcript}\n\n` : 
     let reply = result.reply;
     let siteInfo = linkedSite ? { id: linkedSite.id, name: linkedSite.name } : null;
     let siteAction = null;
-    if (result.action === "create_site" && result.site_html) {
+    let imageKey = null;
+    if (result.action === "generate_image" && result.image_prompt) {
+      try {
+        imageKey = await generateChatImage(
+          user,
+          result.image_prompt,
+          ["square", "landscape", "portrait"].includes(result.image_orientation)
+            ? result.image_orientation
+            : "square",
+        );
+        if (!reply || !reply.trim()) reply = "تفضّل، هذه صورتك 🎨";
+      } catch (e) {
+        reply = imageFailureReply(e);
+      }
+    } else if (result.action === "create_site" && result.site_html) {
       const inserted = await query(
         "INSERT INTO user_sites (user_id, name, kind, description, content) VALUES ($1,$2,$3,$4,$5) RETURNING *",
         [
@@ -498,14 +580,21 @@ ${transcript ? `سياق المحادثة السابقة:\n${transcript}\n\n` : 
       );
       siteInfo = { id: linkedSite.id, name: linkedSite.name };
       siteAction = "updated";
+    } else if (result.action === "generate_image") {
+      reply = "حاولت أولّد لك الصورة لكن لم يصلني وصف واضح لها — صف لي ما تبغاه بالضبط وسأولّدها فوراً.";
     } else if (result.action !== "reply") {
       reply = `${reply}\n\n(تنبيه: لم يُحفظ أي موقع في هذه الخطوة — أعد صياغة طلبك بتفصيل أكثر وسأبنيه لك.)`;
     }
-    await query("INSERT INTO ai_messages (thread_id, role, content) VALUES ($1, 'assistant', $2)", [
-      args.threadId,
+    await query(
+      "INSERT INTO ai_messages (thread_id, role, content, image_blob_key) VALUES ($1, 'assistant', $2, $3)",
+      [args.threadId, reply, imageKey],
+    );
+    return {
       reply,
-    ]);
-    return { reply, site: siteInfo, site_action: siteAction };
+      image_url: imageKey ? fileUrl(imageKey, args.token) : null,
+      site: siteInfo,
+      site_action: siteAction,
+    };
   },
 
   deleteThread: async (args) => {
