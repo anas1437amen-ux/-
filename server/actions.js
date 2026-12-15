@@ -179,6 +179,7 @@ async function generateChatImage(user, prompt, orientation) {
 // Honest Arabic failure text for the chat reply — never pretend an image
 // was made when generation failed (quota, key, model, timeout).
 function imageFailureReply(e) {
+  console.error("[image] generation failed:", e?.message ?? e);
   const msg = e instanceof Error ? e.message : "";
   if (/429|quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(msg)) {
     return "حاولت أولّد لك الصورة الآن لكن حصة توليد الصور المجانية انتهت مؤقتاً — جرّب بعد قليل وستعمل إن شاء الله.";
